@@ -33,6 +33,9 @@ function buildSupervisorDom() {
   const window = dom.window;
 
   // A logged-in Supervisor session, exactly as login.js would have written it.
+  // Activity 6 added token-based auth, so requireRole() now needs the token as
+  // well as the profile; without it the guard redirects to login.html.
+  window.sessionStorage.setItem("fypilot_token", "test-only-jwt-placeholder");
   window.sessionStorage.setItem(
     "fypilot_session",
     JSON.stringify({ name: "Dr. Tahir", roll: "Supervisor", role: "supervisor", email: "tahir@faculty.nu.edu.pk" })

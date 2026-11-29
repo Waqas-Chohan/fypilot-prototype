@@ -1,6 +1,9 @@
 """Activity 6 - API test script. Run with the backend up:  python tests/test_api.py
 Prints a transcript of each check (PASS/FAIL) covering Task 6 items 1-4 plus validation/RBAC."""
-import json, sys, urllib.request, urllib.error
+import json, sys, urllib.request, urllib.error, uuid
+
+# Unique per run, so the script can be run repeatedly against the same database.
+RUN = uuid.uuid4().hex[:6]
 
 BASE = "http://localhost:5000/api"
 fails = 0
@@ -47,11 +50,11 @@ s, r = call("POST", "/funding", {"title": "Dataset licence", "amount": 15000, "p
 check("student submits funding (insert)", s, 201, r); fid = r.get("id")
 s, r = call("PUT", f"/funding/{fid}", {"status": "Approved"}, stu); check("student tries to approve -> forbidden", s, 403, r)
 s, r = call("PUT", f"/funding/{fid}", {"status": "Approved"}, sup); check("supervisor approves", s, 200, r)
-s, r = call("POST", "/archive", {"title": "X", "year": 2024, "category": "ai", "supervisor": "Y", "summary": "Zzz"}, stu)
+s, r = call("POST", "/archive", {"title": "X" + RUN, "year": 2024, "category": "ai", "supervisor": "Y", "summary": "Zzz"}, stu)
 check("student tries to add archive -> forbidden", s, 403, r)
-s, r = call("POST", "/archive", {"title": "Smart Attendance System", "year": 2024, "category": "ai", "supervisor": "Dr. Tahir", "similarity": "low", "summary": "Face-recognition attendance for lectures."}, sup)
+s, r = call("POST", "/archive", {"title": "Smart Attendance System " + RUN, "year": 2024, "category": "ai", "supervisor": "Dr. Tahir", "similarity": "low", "summary": "Face-recognition attendance for lectures."}, sup)
 check("supervisor adds archive entry", s, 201, r)
-s, r = call("POST", "/auth/register", {"name": "Evil Admin", "email": "evil@student.nu.edu.pk", "password": "password123", "role": "supervisor"})
+s, r = call("POST", "/auth/register", {"name": "Evil Admin", "email": "evil-" + RUN + "@student.nu.edu.pk", "password": "password123", "role": "supervisor"})
 check("register ignores role=supervisor", s, 201, r.get("user"))
 check("  ...registered role is student", r["user"]["role"], "student")
 
