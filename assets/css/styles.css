@@ -1349,6 +1349,19 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .req-item .rq-head .badge { margin-left: auto; }
 .req-item p { font-size: 0.78rem; color: var(--slate-500); margin-top: 4px; }
 .req-item .rq-amt { font-weight: 750; color: var(--primary-700); font-size: 0.92rem; }
+/* Activity 8 - owner actions on a pending request */
+.req-item .rq-actions { display: flex; gap: 8px; margin-top: 10px; }
+.req-item .rq-actions .btn-sm {
+  padding: 5px 12px; font-size: 0.75rem; border-radius: 8px;
+  border: 1px solid var(--slate-200); background: #fff; cursor: pointer;
+  /* .btn-ghost is white-on-dark; these sit on a white card, so the text
+     colour has to be restored or the label is invisible. */
+  color: var(--slate-700);
+}
+.req-item .rq-actions .btn-sm:hover { background: var(--slate-50); }
+.req-item .rq-actions .btn-sm.danger { color: var(--danger, #b4232a); border-color: #f0c6c8; }
+.req-item .rq-actions .btn-sm.danger:hover { background: #fdf2f2; }
+.req-item.is-editing { outline: 2px solid var(--primary-700); outline-offset: 2px; }
 
 .mod-search-total { font-size: 0.84rem; color: var(--slate-500); margin-top: 12px; }
 .archive-cards { display: grid; gap: 12px; margin-top: 12px; }
@@ -1631,3 +1644,29 @@ body.fyp-guarded.core-failed .guard-fallback { animation-delay: 0s; }
 
 /* Activity 6 fix: the hidden attribute must win over display:flex */
 .denied-banner[hidden]{display:none}
+
+
+/* ===== Activity 8 - security fix SEC-01 ==================================
+   The HTML `hidden` attribute is applied by the user-agent stylesheet as
+   `display:none`, which ANY author `display` rule outranks. Role-restricted
+   controls marked `hidden` were therefore still painted for users who may
+   not use them (e.g. a student saw the archive management bar).
+   This one rule makes `hidden` authoritative everywhere. The server-side
+   role checks remain the real boundary; this stops the UI from advertising
+   actions the caller cannot perform.                                      */
+[hidden] { display: none !important; }
+
+/* ===== Activity 8 - archive management (Module 2) ===== */
+.arc-manage { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.arc-form { border: 1px solid var(--slate-200); border-radius: 12px; background: var(--slate-50, #f8fafc); }
+.arc-form-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.arc-form-actions, .arc-modal-actions { display: flex; gap: 8px; margin-top: 12px; }
+/* Same correction for the ghost buttons on the light archive surfaces. */
+.arc-form-actions .btn-ghost, .arc-modal-actions .btn-ghost, #m1Cancel.btn-ghost {
+  color: var(--slate-700); background: #fff; border-color: var(--slate-200);
+}
+.arc-form-actions .btn-ghost:hover, .arc-modal-actions .btn-ghost:hover,
+#m1Cancel.btn-ghost:hover { background: var(--slate-50); border-color: var(--slate-300); }
+.btn-sm { padding: 7px 14px; font-size: 0.8rem; border-radius: 9px; }
+.arc-modal-actions .danger, .arc-form-actions .danger { color: var(--danger, #b4232a); border-color: #f0c6c8; }
+@media (max-width: 640px) { .arc-form-row { grid-template-columns: 1fr; } }

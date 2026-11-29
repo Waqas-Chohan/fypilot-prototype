@@ -13,6 +13,10 @@ load_dotenv()
 import re
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 VALID_SIMILARITY = ("low", "medium", "high")
+# SEC-02: the category was previously any free-text string up to 50 chars.
+# The archive list renders it in the browser, so an arbitrary value became
+# stored HTML. It is now a closed set, checked on create and on update.
+VALID_CATEGORIES = ("ai", "web", "cs", "iot", "ds")
 app = Flask(__name__)
 # Secrets must come from backend/.env - no insecure fallback values.
 if not os.getenv("JWT_SECRET_KEY") or not os.getenv("DATABASE_URL"):
@@ -49,6 +53,18 @@ def clean_str(value, min_len, max_len):
 
 def bad(msg, code=400):
     return jsonify({"error": msg}), code
+
+
+def role_of(user_id):
+    """The caller's role, read from the database and never from the token."""
+    row = query_db("SELECT role FROM users WHERE id = %s", (user_id,), one=True)
+    return row["role"] if row else None
+
+
+# Who may change institutional records (Activity 8).
+REVIEWER_ROLES = ("supervisor", "coordinator")
+ARCHIVE_EDIT_ROLES = ("supervisor", "coordinator", "library")
+ARCHIVE_DELETE_ROLES = ("coordinator", "library")
 
 
 @jwt.unauthorized_loader
@@ -228,8 +244,8 @@ def me():
 @jwt_required()
 def get_funding():
     user_id = get_jwt_identity()
-    user_role = query_db("SELECT role FROM users WHERE id = %s", (user_id,), one=True)["role"]
-    if user_role == "supervisor":
+    user_role = role_of(user_id)
+    if user_role in REVIEWER_ROLES:
         rows = query_db("SELECT fr.id, fr.title, fr.amount, fr.purpose, fr.status, fr.created_at, u.name AS student_name, u.email AS student_email FROM funding_requests fr JOIN users u ON fr.student_id = u.id ORDER BY fr.created_at DESC")
     else:
         rows = query_db("SELECT id, title, amount, purpose, status, created_at FROM funding_requests WHERE student_id = %s ORDER BY created_at DESC", (user_id,))
@@ -257,19 +273,96 @@ def create_funding():
 @app.route("/api/funding/<int:req_id>", methods=["PUT"])
 @jwt_required()
 def update_funding(req_id):
+    """Two different updates share this route, decided by the caller's role.
+
+    * A reviewer (supervisor or coordinator) approves or rejects a request
+      that is still Pending.
+    * The student who owns a Pending request edits its title, amount or
+      purpose.
+
+    A student may never touch a request belonging to someone else: the row is
+    looked up with student_id in the WHERE clause, so another owner's request
+    is reported as missing rather than forbidden.
+    """
     user_id = get_jwt_identity()
-    user_role = query_db("SELECT role FROM users WHERE id = %s", (user_id,), one=True)["role"]
-    if user_role != "supervisor":
-        return jsonify({"error": "Only supervisors can approve/reject funding requests"}), 403
+    user_role = role_of(user_id)
     data = request.get_json(silent=True) or {}
-    status = clean_str(data.get("status"), 1, 20)
-    if status not in ("Approved", "Rejected"):
-        return jsonify({"error": "Status must be 'Approved' or 'Rejected'"}), 400
-    existing = query_db("SELECT id FROM funding_requests WHERE id = %s", (req_id,), one=True)
+
+    # ---- reviewer path: approve / reject -------------------------------
+    if user_role in REVIEWER_ROLES:
+        status = clean_str(data.get("status"), 1, 20)
+        if status not in ("Approved", "Rejected"):
+            return bad("Status must be 'Approved' or 'Rejected'")
+        existing = query_db("SELECT id, status FROM funding_requests WHERE id = %s",
+                            (req_id,), one=True)
+        if not existing:
+            return bad("Funding request not found", 404)
+        # A decision is final: re-deciding a settled request is refused.
+        if existing["status"] != "Pending":
+            return bad("This request was already " + existing["status"].lower(), 409)
+        query_db("UPDATE funding_requests SET status = %s WHERE id = %s AND status = 'Pending'",
+                 (status, req_id), commit=True)
+        return jsonify({"message": "Funding request " + status.lower() + " successfully",
+                        "id": req_id, "status": status}), 200
+
+    # ---- owner path: edit own pending request --------------------------
+    if user_role != "student":
+        return bad("You do not have permission to change funding requests", 403)
+
+    existing = query_db(
+        "SELECT id, status FROM funding_requests WHERE id = %s AND student_id = %s",
+        (req_id, user_id), one=True)
     if not existing:
-        return jsonify({"error": "Funding request not found"}), 404
-    query_db("UPDATE funding_requests SET status = %s WHERE id = %s", (status, req_id), commit=True)
-    return jsonify({"message": "Funding request " + status.lower() + " successfully"}), 200
+        # Not found, or owned by somebody else - indistinguishable on purpose,
+        # so the API never confirms another student's request exists.
+        return bad("Funding request not found", 404)
+    if existing["status"] != "Pending":
+        return bad("Only a pending request can be edited (this one is "
+                   + existing["status"].lower() + ")", 409)
+    if "status" in data:
+        return bad("A student cannot set the status of a request", 403)
+
+    title = clean_str(data.get("title"), 3, 80)
+    purpose = clean_str(data.get("purpose"), 3, 300)
+    try:
+        amount = int(data.get("amount"))
+    except (ValueError, TypeError):
+        return bad("Amount must be a valid number")
+    if not title or not purpose:
+        return bad("Title (3-80 chars) and purpose (3-300 chars) are required")
+    if amount <= 0 or amount > 10_000_000:
+        return bad("Amount must be between 1 and 10,000,000")
+
+    query_db("""UPDATE funding_requests SET title = %s, amount = %s, purpose = %s
+                 WHERE id = %s AND student_id = %s AND status = 'Pending'""",
+             (title, amount, purpose, req_id, user_id), commit=True)
+    row = query_db("""SELECT id, title, amount, purpose, status, created_at
+                        FROM funding_requests WHERE id = %s""", (req_id,), one=True)
+    return jsonify({"message": "Funding request updated successfully",
+                    "funding": dict(row)}), 200
+
+
+@app.route("/api/funding/<int:req_id>", methods=["DELETE"])
+@jwt_required()
+def delete_funding(req_id):
+    """The student who owns a Pending request withdraws it.
+
+    A decided request is kept, so approval history cannot be erased.
+    """
+    user_id = get_jwt_identity()
+    if role_of(user_id) != "student":
+        return bad("Only the student who created a request can withdraw it", 403)
+    existing = query_db(
+        "SELECT id, status FROM funding_requests WHERE id = %s AND student_id = %s",
+        (req_id, user_id), one=True)
+    if not existing:
+        return bad("Funding request not found", 404)
+    if existing["status"] != "Pending":
+        return bad("Only a pending request can be withdrawn (this one is "
+                   + existing["status"].lower() + ")", 409)
+    query_db("DELETE FROM funding_requests WHERE id = %s AND student_id = %s AND status = 'Pending'",
+             (req_id, user_id), commit=True)
+    return jsonify({"message": "Funding request withdrawn successfully", "id": req_id}), 200
 @app.route("/api/archive", methods=["GET"])
 @jwt_required()
 def get_archive():
@@ -318,8 +411,68 @@ def create_archive():
         return bad("Year must be between 2000 and 2100")
     if similarity not in VALID_SIMILARITY:
         return bad("Similarity must be low, medium or high")
+    if category not in VALID_CATEGORIES:
+        return bad("Category must be one of: " + ", ".join(VALID_CATEGORIES))
     query_db("INSERT INTO archive_projects (title, year, category, supervisor, similarity, summary) VALUES (%s, %s, %s, %s, %s, %s)", (title, year, category, supervisor, similarity, summary), commit=True)
     return jsonify({"message": "Archive entry added successfully"}), 201
+
+@app.route("/api/archive/<int:proj_id>", methods=["PUT"])
+@jwt_required()
+def update_archive(proj_id):
+    """Correct an archive entry. Students may never edit the archive."""
+    user_id = get_jwt_identity()
+    if role_of(user_id) not in ARCHIVE_EDIT_ROLES:
+        return bad("Only supervisors, coordinators or library staff can edit archive entries", 403)
+    existing = query_db("SELECT id FROM archive_projects WHERE id = %s", (proj_id,), one=True)
+    if not existing:
+        return bad("Archive project not found", 404)
+
+    data = request.get_json(silent=True) or {}
+    title = clean_str(data.get("title"), 3, 200)
+    category = clean_str(data.get("category"), 2, 50)
+    supervisor = clean_str(data.get("supervisor"), 2, 100)
+    summary = clean_str(data.get("summary"), 3, 1000)
+    similarity = clean_str(data.get("similarity", "low"), 1, 20)
+    try:
+        year = int(data.get("year"))
+    except (ValueError, TypeError):
+        return bad("Year must be a valid number")
+    if not (title and category and supervisor and summary):
+        return bad("Title, category, supervisor and summary are required (check lengths)")
+    if year < 2000 or year > 2100:
+        return bad("Year must be between 2000 and 2100")
+    if similarity not in VALID_SIMILARITY:
+        return bad("Similarity must be low, medium or high")
+    if category not in VALID_CATEGORIES:
+        return bad("Category must be one of: " + ", ".join(VALID_CATEGORIES))
+
+    query_db("""UPDATE archive_projects
+                   SET title = %s, year = %s, category = %s, supervisor = %s,
+                       similarity = %s, summary = %s
+                 WHERE id = %s""",
+             (title, year, category, supervisor, similarity, summary, proj_id), commit=True)
+    row = query_db("""SELECT id, title, year, category, supervisor, similarity, summary
+                        FROM archive_projects WHERE id = %s""", (proj_id,), one=True)
+    return jsonify({"message": "Archive entry updated successfully", "project": dict(row)}), 200
+
+
+@app.route("/api/archive/<int:proj_id>", methods=["DELETE"])
+@jwt_required()
+def delete_archive(proj_id):
+    """Remove an archive entry.
+
+    Deletion is narrower than editing: a supervisor may correct an entry, but
+    only a coordinator or library staff may remove one from the record.
+    """
+    user_id = get_jwt_identity()
+    if role_of(user_id) not in ARCHIVE_DELETE_ROLES:
+        return bad("Only coordinators or library staff can delete archive entries", 403)
+    existing = query_db("SELECT id FROM archive_projects WHERE id = %s", (proj_id,), one=True)
+    if not existing:
+        return bad("Archive project not found", 404)
+    query_db("DELETE FROM archive_projects WHERE id = %s", (proj_id,), commit=True)
+    return jsonify({"message": "Archive entry deleted successfully", "id": proj_id}), 200
+
 
 @app.route("/api/dashboard/stats", methods=["GET"])
 @jwt_required()

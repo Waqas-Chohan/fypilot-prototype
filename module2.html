@@ -117,6 +117,57 @@
               <option value="ds">Data Science</option>
             </select>
           </div>
+          <!-- Activity 8: archive management, revealed only for roles allowed to edit -->
+          <div class="arc-manage mt-12" id="m2Manage" hidden>
+            <button type="button" class="btn btn-primary btn-sm" id="m2AddBtn">Add archive entry</button>
+            <span class="form-hint" id="m2RoleHint"></span>
+          </div>
+
+          <form class="arc-form card-pad mt-12" id="m2Form" hidden novalidate>
+            <div class="card-title"><span id="m2FormTitle">Add archive entry</span></div>
+            <div class="field mt-12">
+              <label for="m2fTitle">Project title</label>
+              <input class="input no-icon" type="text" id="m2fTitle" maxlength="200" required />
+            </div>
+            <div class="arc-form-row">
+              <div class="field">
+                <label for="m2fYear">Year</label>
+                <input class="input no-icon" type="number" id="m2fYear" min="2000" max="2100" required />
+              </div>
+              <div class="field">
+                <label for="m2fCategory">Category</label>
+                <select class="select no-icon" id="m2fCategory">
+                  <option value="ai">AI &amp; ML</option>
+                  <option value="web">Web &amp; Mobile</option>
+                  <option value="cs">Cyber Security</option>
+                  <option value="iot">IoT &amp; Embedded</option>
+                  <option value="ds">Data Science</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="m2fSimilarity">Similarity</label>
+                <select class="select no-icon" id="m2fSimilarity">
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="m2fSupervisor">Supervisor</label>
+              <input class="input no-icon" type="text" id="m2fSupervisor" maxlength="100" required />
+            </div>
+            <div class="field">
+              <label for="m2fSummary">Summary</label>
+              <textarea class="textarea no-icon" id="m2fSummary" rows="3" maxlength="1000" required></textarea>
+            </div>
+            <p class="field-error" id="m2fErr" role="alert"></p>
+            <div class="arc-form-actions">
+              <button type="submit" class="btn btn-primary btn-sm" id="m2fSave">Save entry</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="m2fCancel">Cancel</button>
+            </div>
+          </form>
+
           <p class="mod-search-total" id="m2Total" aria-live="polite">Loading…</p>
           <div class="archive-cards" id="m2List"></div>
           <div class="empty-state" id="m2Empty" hidden>
@@ -154,6 +205,10 @@
       </div>
       <p id="m2ModalBody" class="muted" style="font-size:.92rem"></p>
       <div class="mt-12" id="m2ModalTags"></div>
+      <div class="arc-modal-actions mt-12" id="m2ModalActions" hidden>
+        <button type="button" class="btn btn-ghost btn-sm" id="m2EditBtn">Edit entry</button>
+        <button type="button" class="btn btn-ghost btn-sm danger" id="m2DeleteBtn">Delete entry</button>
+      </div>
       <p class="form-hint mt-12">🔒 Full archive documents are restricted to the library — only this summary is public.</p>
     </div>
   </div>
